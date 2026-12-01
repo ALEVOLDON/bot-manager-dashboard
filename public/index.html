@@ -111,7 +111,7 @@
             <button class="btn-sm btn-ghost" id="btn-export-logs"><i data-lucide="download"></i> <span data-i18n="exportLogs">Export (.log)</span></button>
             <button class="btn-sm btn-ghost" id="btn-copy-logs"><i data-lucide="copy"></i> <span data-i18n="copyLogs">Copy</span></button>
             <button class="btn-sm btn-danger-ghost" id="btn-clear-logs"><i data-lucide="trash-2"></i> <span data-i18n="clearLogs">Clear</span></button>
-            <button class="btn-sm btn-ghost mobile-terminal-close" id="btn-close-mobile-terminal" onclick="closeMobileTerminal()"><i data-lucide="x"></i> <span>Закрыть</span></button>
+            <button class="btn-sm btn-ghost mobile-terminal-close" id="btn-close-mobile-terminal" onclick="switchPage('services')"><i data-lucide="x"></i> <span data-i18n="close">Close</span></button>
           </div>
         </div>
 
@@ -125,11 +125,11 @@
     <nav class="mobile-bottom-nav">
       <button class="mobile-nav-btn active" id="nav-btn-services" onclick="switchPage('services')">
         <i data-lucide="layout-grid"></i>
-        <span>Процессы</span>
+        <span data-i18n="mobileNavServices">Processes</span>
       </button>
       <button class="mobile-nav-btn" id="nav-btn-terminal" onclick="switchPage('terminal')">
         <i data-lucide="terminal"></i>
-        <span>Консоль логов</span>
+        <span data-i18n="mobileNavTerminal">Log Console</span>
       </button>
     </nav>
 
@@ -181,6 +181,10 @@
           </div>
 
           <div class="form-options">
+            <label class="checkbox-option">
+              <input type="checkbox" id="form-auto-start">
+              <span data-i18n="autoStartLabel">Auto-start on dashboard launch</span>
+            </label>
             <label class="checkbox-option">
               <input type="checkbox" id="form-auto-restart" checked>
               <span data-i18n="autoRestartLabel">Auto-restart on crash</span>

@@ -56,6 +56,15 @@ const serviceLogs = new Map();     // serviceId -> array of log strings
 const serviceState = new Map();    // serviceId -> { status, pid, startTime, uptime, exitCode }
 const manualStops = new Set();     // serviceId -> boolean (prevent auto-restart when manually stopped)
 const crashCounts = new Map();     // serviceId -> { count, lastCrashTime }
+const restartTimers = new Map();   // serviceId -> Timeout
+
+function clearRestartTimer(serviceId) {
+  const timer = restartTimers.get(serviceId);
+  if (timer) {
+    clearTimeout(timer);
+    restartTimers.delete(serviceId);
+  }
+}
 
 function sendCrashNotification(serviceName, exitCode, webhookUrl) {
   if (!webhookUrl) return;
@@ -251,6 +260,7 @@ function startService(serviceId) {
   }
 
   manualStops.delete(serviceId);
+  clearRestartTimer(serviceId);
   appendLog(serviceId, `=== Starting ${config.name}... ===`, 'system');
   updateState(serviceId, { status: 'starting', pid: null, startTime: Date.now() });
 
@@ -312,22 +322,30 @@ function startService(serviceId) {
 
         if (crashInfo.count >= 5) {
           appendLog(serviceId, `⚠️ Process crashed ${crashInfo.count} times in a row. Network or service temporarily unavailable. Backing off for 60 seconds before retrying...`, 'warning');
-          setTimeout(() => {
-            if (!activeProcesses.has(serviceId) && !manualStops.has(serviceId) && config.enabled) {
+          clearRestartTimer(serviceId);
+          const backoffTimer = setTimeout(() => {
+            restartTimers.delete(serviceId);
+            const latestConfig = servicesConfig.find(s => s.id === serviceId);
+            if (!activeProcesses.has(serviceId) && !manualStops.has(serviceId) && latestConfig && latestConfig.enabled) {
               crashInfo.count = 0;
               appendLog(serviceId, `Auto-restart retrying after backoff cooldown...`, 'system');
-              startService(serviceId);
+              try { startService(serviceId); } catch (e) {}
             }
           }, 60000);
+          restartTimers.set(serviceId, backoffTimer);
           return;
         }
 
         appendLog(serviceId, `Auto-restart triggered (Attempt ${crashInfo.count}/5). Restarting in 3 seconds...`, 'system');
-        setTimeout(() => {
-          if (!activeProcesses.has(serviceId) && !manualStops.has(serviceId) && config.enabled) {
-            startService(serviceId);
+        clearRestartTimer(serviceId);
+        const retryTimer = setTimeout(() => {
+          restartTimers.delete(serviceId);
+          const latestConfig = servicesConfig.find(s => s.id === serviceId);
+          if (!activeProcesses.has(serviceId) && !manualStops.has(serviceId) && latestConfig && latestConfig.enabled) {
+            try { startService(serviceId); } catch (e) {}
           }
         }, 3000);
+        restartTimers.set(serviceId, retryTimer);
       } else {
         crashCounts.delete(serviceId);
       }
@@ -346,9 +364,11 @@ function stopService(serviceId) {
   const config = servicesConfig.find(s => s.id === serviceId);
 
   manualStops.add(serviceId);
+  clearRestartTimer(serviceId);
 
   if (!child) {
-    updateState(serviceId, { status: 'stopped', pid: null });
+    const fallbackStatus = config && !config.enabled ? 'disabled' : 'stopped';
+    updateState(serviceId, { status: fallbackStatus, pid: null });
     return { message: 'Not running' };
   }
 
@@ -393,7 +413,7 @@ app.get('/api/services', (req, res) => {
 
 // Create new service
 app.post('/api/services', (req, res) => {
-  const { name, category, cwd, command, icon, autoStart, autoRestart, env } = req.body;
+  const { name, category, cwd, command, icon, autoStart, autoRestart, enabled, webhookUrl, scheduleTime, env } = req.body;
   if (!name || !command) {
     return res.status(400).json({ error: 'Name and Command are required' });
   }
@@ -404,24 +424,27 @@ app.post('/api/services', (req, res) => {
   while (servicesConfig.some(s => s.id === id)) {
     id = `${baseId}-${suffix++}`;
   }
+  const isEnabled = enabled !== undefined ? !!enabled : true;
   const newService = {
     id,
-    name,
+    name: String(name).trim(),
     category: category || 'Custom Task',
     cwd: cwd || process.cwd(),
-    command,
+    command: String(command).trim(),
     icon: icon || '⚡',
+    webhookUrl: webhookUrl || '',
+    scheduleTime: scheduleTime || '',
     autoStart: !!autoStart,
     autoRestart: !!autoRestart,
-    enabled: true,
-    env: env || {}
+    enabled: isEnabled,
+    env: (env && typeof env === 'object' && !Array.isArray(env)) ? env : {}
   };
 
   servicesConfig.push(newService);
   saveServices();
 
   serviceLogs.set(id, []);
-  serviceState.set(id, { status: 'stopped', pid: null, startTime: null });
+  serviceState.set(id, { status: isEnabled ? 'stopped' : 'disabled', pid: null, startTime: null, exitCode: null });
 
   broadcast({ event: 'service_added', service: newService });
   res.json(newService);
@@ -433,9 +456,38 @@ app.put('/api/services/:id', (req, res) => {
   const index = servicesConfig.findIndex(s => s.id === id);
   if (index === -1) return res.status(404).json({ error: 'Service not found' });
 
-  const updated = { ...servicesConfig[index], ...req.body, id };
+  const existing = servicesConfig[index];
+  const allowedFields = ['name', 'category', 'cwd', 'command', 'icon', 'autoStart', 'autoRestart', 'enabled', 'webhookUrl', 'scheduleTime', 'env'];
+  const patch = {};
+  for (const field of allowedFields) {
+    if (Object.prototype.hasOwnProperty.call(req.body, field)) {
+      patch[field] = req.body[field];
+    }
+  }
+  if (patch.name !== undefined) patch.name = String(patch.name).trim();
+  if (patch.command !== undefined) patch.command = String(patch.command).trim();
+  if (patch.autoStart !== undefined) patch.autoStart = !!patch.autoStart;
+  if (patch.autoRestart !== undefined) patch.autoRestart = !!patch.autoRestart;
+  if (patch.enabled !== undefined) patch.enabled = !!patch.enabled;
+
+  const updated = { ...existing, ...patch, id };
   servicesConfig[index] = updated;
   saveServices();
+
+  if (existing.enabled !== updated.enabled) {
+    if (!updated.enabled) {
+      if (activeProcesses.has(id)) {
+        stopService(id);
+      }
+      clearRestartTimer(id);
+      updateState(id, { status: 'disabled', pid: null });
+    } else {
+      const curState = serviceState.get(id);
+      if (!curState || curState.status === 'disabled') {
+        updateState(id, { status: 'stopped', pid: null });
+      }
+    }
+  }
 
   broadcast({ event: 'service_updated', service: updated });
   res.json(updated);
@@ -445,11 +497,13 @@ app.put('/api/services/:id', (req, res) => {
 app.delete('/api/services/:id', (req, res) => {
   const { id } = req.params;
   stopService(id);
+  clearRestartTimer(id);
 
   servicesConfig = servicesConfig.filter(s => s.id !== id);
   saveServices();
   serviceLogs.delete(id);
   serviceState.delete(id);
+  crashCounts.delete(id);
 
   broadcast({ event: 'service_deleted', id });
   res.json({ success: true });
@@ -550,19 +604,20 @@ const syncManager = require('./sync_manager.js');
 
 app.get('/api/system/status', async (req, res) => {
   const isWin = process.platform === 'win32';
-  let tvboxOnline = false;
-  if (isWin) {
-    tvboxOnline = await syncManager.checkTvBoxOnline();
-  }
+  const [tvboxOnline, localPosts] = await Promise.all([
+    isWin ? syncManager.checkTvBoxOnline() : Promise.resolve(false),
+    syncManager.countLocalPostsAsync()
+  ]);
   res.json({
     host: isWin ? 'pc' : 'tvbox',
     isWindows: isWin,
     tvbox: {
       ip: '192.168.0.103',
       online: tvboxOnline,
-      ...syncManager.getLastSyncResult()
+      ...syncManager.getLastSyncResult(),
+      totalPosts: localPosts
     },
-    localPosts: syncManager.countLocalPosts()
+    localPosts
   });
 });
 
@@ -614,6 +669,8 @@ if (process.platform === 'win32') {
 
 // Clean shutdown handler for all spawned bot processes
 function cleanupAllProcesses() {
+  restartTimers.forEach(timer => clearTimeout(timer));
+  restartTimers.clear();
   if (activeProcesses.size === 0) return;
   console.log(`\nStopping ${activeProcesses.size} active bot process(es)...`);
   activeProcesses.forEach((child, serviceId) => {

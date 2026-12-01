@@ -1,6 +1,58 @@
 let services = [];
 let activeTerminalId = null;
 let ws = null;
+let isWindowsHost = true;
+let isManualVaultSync = false;
+let authPromptInProgress = false;
+
+// Persist token from ?token=... if provided in URL
+(function initTokenFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlToken = params.get('token');
+    if (urlToken) {
+      localStorage.setItem('bot_launchpad_token', urlToken);
+      params.delete('token');
+      const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '') + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  } catch (e) {}
+})();
+
+function getDashboardToken() {
+  return localStorage.getItem('bot_launchpad_token') || '';
+}
+
+async function apiFetch(url, options = {}) {
+  const token = getDashboardToken();
+  const headers = { ...(options.headers || {}) };
+  if (token) headers['X-API-Token'] = token;
+
+  let res = await fetch(url, { ...options, headers });
+  if (res.status === 401 && !authPromptInProgress) {
+    authPromptInProgress = true;
+    const entered = prompt(t('authPrompt'));
+    authPromptInProgress = false;
+    if (entered) {
+      localStorage.setItem('bot_launchpad_token', entered.trim());
+      headers['X-API-Token'] = entered.trim();
+      res = await fetch(url, { ...options, headers });
+      if (res.ok && (!ws || ws.readyState !== WebSocket.OPEN)) {
+        initWebSocket();
+      }
+    }
+  }
+
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody && errBody.error) errMsg = errBody.error;
+    } catch (e) {}
+    throw new Error(errMsg);
+  }
+  return res;
+}
 
 // i18n Dictionary
 const translations = {
@@ -53,10 +105,15 @@ const translations = {
     webhookLabel: "Webhook URL (уведомления в Discord / Telegram при крашах)",
     webhookPlaceholder: "https://discord.com/api/webhooks/...",
     scheduleLabel: "Время авто-запуска по расписанию (ЧЧ:ММ)",
+    autoStartLabel: "Автозапуск при старте панели (Auto-start)",
     autoRestartLabel: "Перезапускать автоматически при краше (Auto-restart)",
     enabledLabel: "Включен",
     cancel: "Отмена",
     save: "Сохранить",
+    close: "Закрыть",
+    mobileNavServices: "Процессы",
+    mobileNavTerminal: "Консоль логов",
+    authPrompt: "Введите токен доступа (DASHBOARD_TOKEN):",
     envModalTitle: "Редактор .env файлов",
     saveEnv: "Сохранить .env",
     envLoading: "Загрузка .env файла...",
@@ -146,10 +203,15 @@ const translations = {
     webhookLabel: "Webhook URL (Discord / Telegram crash alerts)",
     webhookPlaceholder: "https://discord.com/api/webhooks/...",
     scheduleLabel: "Scheduled Auto-Start Time (HH:MM)",
+    autoStartLabel: "Auto-start on dashboard launch",
     autoRestartLabel: "Auto-restart on crash",
     enabledLabel: "Enabled",
     cancel: "Cancel",
     save: "Save",
+    close: "Close",
+    mobileNavServices: "Processes",
+    mobileNavTerminal: "Log Console",
+    authPrompt: "Enter dashboard access token (DASHBOARD_TOKEN):",
     envModalTitle: "Edit .env File",
     saveEnv: "Save .env",
     envLoading: "Loading .env file...",
@@ -247,7 +309,11 @@ if (btnLangToggle) {
 // Initialize WebSocket connection
 function initWebSocket() {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${protocol}//${window.location.host}`);
+  const token = getDashboardToken();
+  const wsUrl = token
+    ? `${protocol}//${window.location.host}?token=${encodeURIComponent(token)}`
+    : `${protocol}//${window.location.host}`;
+  ws = new WebSocket(wsUrl);
 
   ws.onopen = () => {
     console.log('WebSocket connected');
@@ -287,10 +353,10 @@ function handleWebSocketMessage(data) {
       terminalOutput.innerHTML = `<div class="log-line log-system">${t('logsCleared')}</div>`;
     }
   } else if (data.event === 'tvbox_status') {
-    updateTvBoxStatus(data.tvbox);
+    updateTvBoxStatus(data.tvbox, isWindowsHost);
   } else if (data.event === 'vault_sync') {
     updateVaultStatus(data);
-    if (data.newPosts > 0) {
+    if (!isManualVaultSync && data.newPosts > 0) {
       alert(t('syncSuccess', { newPosts: data.newPosts }));
     }
   } else if (data.event === 'sync_start') {
@@ -302,7 +368,7 @@ function handleWebSocketMessage(data) {
 // Fetch all services from API
 async function fetchServices() {
   try {
-    const res = await fetch('/api/services');
+    const res = await apiFetch('/api/services');
     services = await res.json();
     updateStats();
     renderServices();
@@ -341,7 +407,7 @@ if (btnExportLogs) {
   btnExportLogs.addEventListener('click', async () => {
     if (!activeTerminalId) return;
     try {
-      const res = await fetch(`/api/services/${activeTerminalId}/logs`);
+      const res = await apiFetch(`/api/services/${activeTerminalId}/logs`);
       const logs = await res.json();
       const content = logs.map(l => l.raw || l.text).join('\n');
       const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -403,8 +469,10 @@ function renderServices() {
 
     const status = s.state ? s.state.status : 'stopped';
     const isRunning = status === 'running';
-    const uptimeStr = isRunning && s.state.startTime ? ` ⏱️ ${formatUptime(s.state.startTime)}` : '';
-    const ramStr = isRunning && s.state.ramMb ? ` | 🧠 ${s.state.ramMb}` : '';
+    const uptimeStr = isRunning && s.state.startTime
+      ? ` <span class="uptime-value" data-uptime-id="${escapeHtml(s.id)}">⏱️ ${formatUptime(s.state.startTime)}</span>`
+      : '';
+    const ramStr = isRunning && s.state.ramMb ? ` | 🧠 ${escapeHtml(s.state.ramMb)}` : '';
 
     let statusPillHtml = '';
     if (status === 'running') {
@@ -467,16 +535,22 @@ function renderServices() {
   }
 }
 
-// Live Uptime Ticker every second
+// Live Uptime Ticker every second (targeted DOM update without full re-render)
 setInterval(() => {
-  const hasRunning = services.some(s => s.state && s.state.status === 'running');
-  if (hasRunning) renderServices();
+  services.forEach(s => {
+    if (s.state && s.state.status === 'running' && s.state.startTime) {
+      const el = servicesGrid.querySelector(`[data-uptime-id="${CSS.escape(s.id)}"]`);
+      if (el) {
+        el.textContent = `⏱️ ${formatUptime(s.state.startTime)}`;
+      }
+    }
+  });
 }, 1000);
 
 // Service Actions API calls
 async function startService(id) {
   try {
-    await fetch(`/api/services/${id}/start`, { method: 'POST' });
+    await apiFetch(`/api/services/${id}/start`, { method: 'POST' });
     selectTerminal(id);
   } catch (err) {
     alert(t('startError') + err.message);
@@ -485,7 +559,7 @@ async function startService(id) {
 
 async function stopService(id) {
   try {
-    await fetch(`/api/services/${id}/stop`, { method: 'POST' });
+    await apiFetch(`/api/services/${id}/stop`, { method: 'POST' });
   } catch (err) {
     alert(t('stopError') + err.message);
   }
@@ -493,7 +567,7 @@ async function stopService(id) {
 
 async function restartService(id) {
   try {
-    await fetch(`/api/services/${id}/restart`, { method: 'POST' });
+    await apiFetch(`/api/services/${id}/restart`, { method: 'POST' });
     selectTerminal(id);
   } catch (err) {
     alert(t('restartError') + err.message);
@@ -505,7 +579,7 @@ async function deleteService(id) {
   if (!confirm(t('confirmDelete', { name: s ? s.name : id }))) return;
 
   try {
-    await fetch(`/api/services/${id}`, { method: 'DELETE' });
+    await apiFetch(`/api/services/${id}`, { method: 'DELETE' });
     if (activeTerminalId === id) {
       activeTerminalId = null;
       terminalTitle.textContent = t('terminalTitleDefault');
@@ -540,8 +614,8 @@ function renderTerminalTabs() {
     
     tab.onclick = () => selectTerminal(s.id);
     tab.innerHTML = `
-      <span class="tab-title">${s.icon || '⚡'} ${escapeHtml(s.name)}</span>
-      <span class="tab-close" onclick="closeTerminalTab(event, '${s.id}')">&times;</span>
+      <span class="tab-title">${escapeHtml(s.icon || '⚡')} ${escapeHtml(s.name)}</span>
+      <span class="tab-close" onclick="closeTerminalTab(event, '${escapeHtml(s.id)}')">&times;</span>
     `;
 
     tabsBar.appendChild(tab);
@@ -585,20 +659,20 @@ async function selectTerminal(id, shouldSwitchPage = true) {
 
 
   try {
-    const res = await fetch(`/api/services/${id}/logs`);
+    const res = await apiFetch(`/api/services/${id}/logs`);
     const logs = await res.json();
     
     if (activeTerminalId !== id) return;
 
     terminalOutput.innerHTML = '';
     if (!Array.isArray(logs) || logs.length === 0) {
-      terminalOutput.innerHTML = `<div class="log-line log-system">${t('logsNone', { name: s ? s.name : id })}</div>`;
+      terminalOutput.innerHTML = `<div class="log-line log-system">${escapeHtml(t('logsNone', { name: s ? s.name : id }))}</div>`;
     } else {
       logs.forEach(log => appendLogToTerminal(log));
     }
   } catch (err) {
     console.error('Failed to load logs:', err);
-    terminalOutput.innerHTML = `<div class="log-line log-error">${t('logsError')}${escapeHtml(err.message)}</div>`;
+    terminalOutput.innerHTML = `<div class="log-line log-error">${escapeHtml(t('logsError'))}${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -634,7 +708,11 @@ btnCopyLogs.addEventListener('click', () => {
 
 btnClearLogs.addEventListener('click', async () => {
   if (!activeTerminalId) return;
-  await fetch(`/api/services/${activeTerminalId}/clear-logs`, { method: 'POST' });
+  try {
+    await apiFetch(`/api/services/${activeTerminalId}/clear-logs`, { method: 'POST' });
+  } catch (err) {
+    console.error('Failed to clear logs:', err);
+  }
 });
 
 // Modal Logic
@@ -655,6 +733,7 @@ function openAddModal() {
   document.getElementById('form-cwd').value = '';
   document.getElementById('form-webhook').value = '';
   document.getElementById('form-schedule').value = '';
+  document.getElementById('form-auto-start').checked = false;
   document.getElementById('form-auto-restart').checked = true;
   document.getElementById('form-enabled').checked = true;
   modalBackdrop.classList.remove('hidden');
@@ -673,6 +752,7 @@ function openEditModal(id) {
   document.getElementById('form-cwd').value = s.cwd || '';
   document.getElementById('form-webhook').value = s.webhookUrl || '';
   document.getElementById('form-schedule').value = s.scheduleTime || '';
+  document.getElementById('form-auto-start').checked = !!s.autoStart;
   document.getElementById('form-auto-restart').checked = !!s.autoRestart;
   document.getElementById('form-enabled').checked = !!s.enabled;
   modalBackdrop.classList.remove('hidden');
@@ -694,19 +774,20 @@ serviceForm.addEventListener('submit', async (e) => {
     cwd: document.getElementById('form-cwd').value,
     webhookUrl: document.getElementById('form-webhook').value,
     scheduleTime: document.getElementById('form-schedule').value,
+    autoStart: document.getElementById('form-auto-start').checked,
     autoRestart: document.getElementById('form-auto-restart').checked,
     enabled: document.getElementById('form-enabled').checked
   };
 
   try {
     if (id) {
-      await fetch(`/api/services/${id}`, {
+      await apiFetch(`/api/services/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
       });
     } else {
-      await fetch('/api/services', {
+      await apiFetch('/api/services', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
@@ -741,12 +822,12 @@ async function openEnvModal(id) {
   envModal.classList.remove('hidden');
 
   try {
-    const res = await fetch(`/api/services/${id}/env`);
+    const res = await apiFetch(`/api/services/${id}/env`);
     const data = await res.json();
     envPathHint.textContent = `${t('envPath')} ${data.envPath}`;
     envEditorTextarea.value = data.content || t('envDefaultContent');
   } catch (err) {
-    envPathHint.textContent = t('envSaveError');
+    envPathHint.textContent = t('envSaveError') + err.message;
   }
 }
 
@@ -759,7 +840,7 @@ if (envModalSaveBtn) {
     const id = envServiceIdInput.value;
     const content = envEditorTextarea.value;
     try {
-      await fetch(`/api/services/${id}/env`, {
+      await apiFetch(`/api/services/${id}/env`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content })
@@ -784,7 +865,7 @@ if (btnShutdownAll) {
   btnShutdownAll.addEventListener('click', async () => {
     if (confirm(t('confirmShutdown'))) {
       try {
-        await fetch('/api/shutdown', { method: 'POST' });
+        await apiFetch('/api/shutdown', { method: 'POST' });
       } catch (e) {}
       window.close();
     }
@@ -847,26 +928,37 @@ function initResizer() {
 // System Status & Unified Sync Handlers
 async function fetchSystemStatus() {
   try {
-    const res = await fetch('/api/system/status');
+    const res = await apiFetch('/api/system/status');
     const data = await res.json();
+    isWindowsHost = !!data.isWindows;
     
     const hostLabel = document.getElementById('host-label');
     if (hostLabel) {
-      hostLabel.textContent = data.isWindows ? t('pcMode') : t('tvboxMode');
+      hostLabel.textContent = isWindowsHost ? t('pcMode') : t('tvboxMode');
     }
     
-    updateTvBoxStatus(data.tvbox);
+    updateTvBoxStatus(data.tvbox, isWindowsHost);
     updateVaultStatus({ totalPosts: data.localPosts, ...data.tvbox });
   } catch (e) {
     console.error('System status error:', e);
   }
 }
 
-function updateTvBoxStatus(tvbox) {
+function updateTvBoxStatus(tvbox, isWin = isWindowsHost) {
   const dot = document.getElementById('tvbox-dot');
   const label = document.getElementById('tvbox-label');
+  const tvboxBadge = document.getElementById('tvbox-badge');
   const remoteBtn = document.getElementById('btn-remote-screen');
   const syncCodeBtn = document.getElementById('btn-sync-code');
+
+  if (!isWin) {
+    if (tvboxBadge) tvboxBadge.style.display = 'none';
+    if (remoteBtn) remoteBtn.style.display = 'none';
+    if (syncCodeBtn) syncCodeBtn.style.display = 'none';
+    return;
+  }
+
+  if (tvboxBadge) tvboxBadge.style.display = 'inline-flex';
 
   if (tvbox && tvbox.online) {
     if (dot) dot.className = 'stat-dot green';
@@ -876,13 +968,16 @@ function updateTvBoxStatus(tvbox) {
   } else {
     if (dot) dot.className = 'stat-dot gray';
     if (label) label.textContent = t('tvboxOffline');
+    if (remoteBtn) remoteBtn.style.display = 'none';
+    if (syncCodeBtn) syncCodeBtn.style.display = 'none';
   }
 }
 
 function updateVaultStatus(data) {
   const vaultLabel = document.getElementById('vault-label');
   if (vaultLabel) {
-    const count = data.totalPosts || data.localPosts || 2859;
+    const count = (data && data.totalPosts !== undefined) ? data.totalPosts
+      : (data && data.localPosts !== undefined) ? data.localPosts : 0;
     vaultLabel.textContent = t('vaultSynced', { count });
   }
 }
@@ -892,8 +987,9 @@ if (vaultBadge) {
   vaultBadge.addEventListener('click', async () => {
     const label = document.getElementById('vault-label');
     if (label) label.textContent = t('vaultSyncing');
+    isManualVaultSync = true;
     try {
-      const res = await fetch('/api/sync/vault', { method: 'POST' });
+      const res = await apiFetch('/api/sync/vault', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         alert(t('syncSuccess', { newPosts: data.newPosts || 0 }));
@@ -903,6 +999,8 @@ if (vaultBadge) {
       fetchSystemStatus();
     } catch (e) {
       alert('Sync error: ' + e.message);
+    } finally {
+      isManualVaultSync = false;
     }
   });
 }
@@ -912,7 +1010,7 @@ if (btnSyncCode) {
   btnSyncCode.addEventListener('click', async () => {
     btnSyncCode.disabled = true;
     try {
-      const res = await fetch('/api/sync/code', { method: 'POST' });
+      const res = await apiFetch('/api/sync/code', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         alert(t('codeSyncSuccess'));
@@ -931,7 +1029,7 @@ const btnRemoteScreen = document.getElementById('btn-remote-screen');
 if (btnRemoteScreen) {
   btnRemoteScreen.addEventListener('click', async () => {
     try {
-      await fetch('/api/remote/screen', { method: 'POST' });
+      await apiFetch('/api/remote/screen', { method: 'POST' });
     } catch (e) {
       alert('Remote screen error: ' + e.message);
     }
@@ -967,6 +1065,7 @@ function switchPage(pageName) {
 }
 
 window.switchPage = switchPage;
+window.closeMobileTerminal = () => switchPage('services');
 
 
 

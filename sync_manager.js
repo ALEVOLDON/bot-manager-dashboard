@@ -1,4 +1,4 @@
-const { spawn, execSync } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
@@ -12,10 +12,6 @@ function resolveExistingPath(paths) {
 const ADB_PATH = resolveExistingPath([
   path.join('D:', '_CODE_2026_', 'H96_Remote_Control', 'adb.exe'),
   path.join('C:', 'Users', 'alevo', 'Desktop', 'H96_Remote_Control', 'adb.exe')
-]);
-const SCRCPY_PATH = resolveExistingPath([
-  path.join('D:', '_CODE_2026_', 'H96_Remote_Control', 'scrcpy.exe'),
-  path.join('C:', 'Users', 'alevo', 'Desktop', 'H96_Remote_Control', 'scrcpy.exe')
 ]);
 const SYNC_CODE_PY = resolveExistingPath([
   path.join('D:', '_CODE_2026_', 'H96_TV_Box_Project', 'sync_all_to_box.py'),
@@ -32,25 +28,39 @@ const LOCAL_POSTS_DIR = resolveExistingPath([
 
 let isSyncing = false;
 let lastSyncResult = { time: null, newPosts: 0, updatedPosts: 0, totalPosts: 0, status: 'idle' };
+let cachedPostsCount = { value: 0, updatedAt: 0 };
+const POSTS_CACHE_TTL_MS = 15000;
 
-function countLocalPosts() {
+async function walkCountMd(dir) {
+  let count = 0;
+  let entries;
   try {
-    let count = 0;
-    function walk(dir) {
-      if (!fs.existsSync(dir)) return;
-      const items = fs.readdirSync(dir);
-      for (const it of items) {
-        const full = path.join(dir, it);
-        const st = fs.statSync(full);
-        if (st.isDirectory()) walk(full);
-        else if (it.endsWith('.md')) count++;
-      }
-    }
-    walk(LOCAL_POSTS_DIR);
-    return count;
-  } catch (e) {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
     return 0;
   }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      count += await walkCountMd(path.join(dir, entry.name));
+    } else if (entry.name.endsWith('.md')) {
+      count++;
+    }
+  }
+  return count;
+}
+
+async function countLocalPostsAsync(force = false) {
+  const now = Date.now();
+  if (!force && cachedPostsCount.updatedAt > 0 && now - cachedPostsCount.updatedAt < POSTS_CACHE_TTL_MS) {
+    return cachedPostsCount.value;
+  }
+  const count = await walkCountMd(LOCAL_POSTS_DIR);
+  cachedPostsCount = { value: count, updatedAt: Date.now() };
+  return count;
+}
+
+function countLocalPosts() {
+  return cachedPostsCount.value;
 }
 
 async function checkTvBoxOnline(boxIp = '192.168.0.103') {
@@ -85,9 +95,9 @@ async function syncVaultFromBox() {
     child.stdout.on('data', d => stdout += d.toString());
     child.stderr.on('data', d => stderr += d.toString());
 
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       isSyncing = false;
-      const totalPosts = countLocalPosts();
+      const totalPosts = await countLocalPostsAsync(true);
       
       let newPosts = 0;
       let updatedPosts = 0;
@@ -156,7 +166,7 @@ async function syncCodeToBox() {
   });
 }
 
-function launchRemoteScreen(boxIp = '192.168.0.103') {
+function launchRemoteScreen() {
   if (process.platform !== 'win32') return { success: false };
   try {
     const startScript = resolveExistingPath([
@@ -176,9 +186,10 @@ function launchRemoteScreen(boxIp = '192.168.0.103') {
 
 module.exports = {
   countLocalPosts,
+  countLocalPostsAsync,
   checkTvBoxOnline,
   syncVaultFromBox,
   syncCodeToBox,
   launchRemoteScreen,
-  getLastSyncResult: () => ({ ...lastSyncResult, totalPosts: countLocalPosts() })
+  getLastSyncResult: () => ({ ...lastSyncResult })
 };

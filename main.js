@@ -1,8 +1,8 @@
-const { spawn, exec } = require('child_process');
+const { spawn, exec, execSync } = require('child_process');
 const http = require('http');
 const path = require('path');
 
-const PORT = 4000;
+const PORT = process.env.PORT || 4000;
 const APP_URL = `http://localhost:${PORT}`;
 
 let serverProcess = null;
@@ -23,10 +23,9 @@ function launchDesktopWindow() {
 
 function startServerAndLaunch() {
   console.log('Starting Bot Launchpad Server...');
-  serverProcess = spawn('node', ['server.js'], {
+  serverProcess = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
     cwd: __dirname,
-    stdio: 'inherit',
-    shell: true
+    stdio: 'inherit'
   });
 
   checkServerReady(30);
@@ -64,10 +63,16 @@ http.get(APP_URL, (res) => {
 
 function stopAll() {
   if (serverProcess && serverProcess.pid) {
+    const pid = serverProcess.pid;
+    serverProcess = null;
     if (process.platform === 'win32') {
-      exec(`taskkill /pid ${serverProcess.pid} /T /F`, () => {});
+      try {
+        execSync(`taskkill /pid ${pid} /T /F`, { stdio: 'ignore' });
+      } catch (e) {}
     } else {
-      serverProcess.kill('SIGTERM');
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch (e) {}
     }
   }
 }
