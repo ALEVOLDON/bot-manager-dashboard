@@ -7,15 +7,47 @@ const { spawn, exec, execSync } = require('child_process');
 const cors = require('cors');
 
 const PORT = process.env.PORT || 4000;
+const DASHBOARD_TOKEN = process.env.DASHBOARD_TOKEN || '';
 const CONFIG_PATH = path.join(__dirname, 'config', 'services.json');
 
+const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i;
+
 const app = express();
-app.use(cors());
+app.use(cors({
+  origin(origin, cb) {
+    if (!origin || LOCAL_ORIGIN_RE.test(origin)) return cb(null, true);
+    return cb(new Error('CORS origin not allowed'));
+  }
+}));
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Optional token auth (active only when DASHBOARD_TOKEN env var is set)
+app.use('/api', (req, res, next) => {
+  if (!DASHBOARD_TOKEN) return next();
+  const auth = req.headers.authorization || '';
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const headerToken = req.headers['x-api-token'] || '';
+  if (bearer === DASHBOARD_TOKEN || headerToken === DASHBOARD_TOKEN) {
+    return next();
+  }
+  return res.status(401).json({ error: 'Unauthorized' });
+});
+
 const server = http.createServer(app);
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocket.Server({
+  server,
+  verifyClient: (info, done) => {
+    if (!DASHBOARD_TOKEN) return done(true);
+    try {
+      const url = new URL(info.req.url, 'http://localhost');
+      const token = url.searchParams.get('token') || info.req.headers['x-api-token'] || '';
+      return done(token === DASHBOARD_TOKEN, 401, 'Unauthorized');
+    } catch {
+      return done(false, 401, 'Unauthorized');
+    }
+  }
+});
 
 // Memory state
 let servicesConfig = [];
@@ -146,26 +178,45 @@ function pollResourceMetrics() {
   if (activeProcesses.size === 0) return;
   activeProcesses.forEach((child, serviceId) => {
     if (!child || !child.pid) return;
-    exec(`tasklist /FI "PID eq ${child.pid}" /FO CSV /NH`, (err, stdout) => {
-      if (err || !stdout || stdout.includes('No tasks')) return;
-      const match = stdout.match(/"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"/);
-      if (match && match[5]) {
-        const memKbStr = match[5].replace(/[^\d]/g, '');
-        const memKb = parseInt(memKbStr, 10);
-        if (!isNaN(memKb)) {
-          const ramMb = (memKb / 1024).toFixed(1);
-          updateState(serviceId, { ramMb: `${ramMb} MB` });
+
+    if (process.platform === 'win32') {
+      exec(`tasklist /FI "PID eq ${child.pid}" /FO CSV /NH`, (err, stdout) => {
+        if (err || !stdout || stdout.includes('No tasks')) return;
+        const match = stdout.match(/"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"/);
+        if (match && match[5]) {
+          const memKbStr = match[5].replace(/[^\d]/g, '');
+          const memKb = parseInt(memKbStr, 10);
+          if (!isNaN(memKb)) {
+            const ramMb = (memKb / 1024).toFixed(1);
+            updateState(serviceId, { ramMb: `${ramMb} MB` });
+          }
         }
-      }
-    });
+      });
+    } else {
+      // Zero-subprocess RSS read on Linux / Termux
+      fs.readFile(`/proc/${child.pid}/status`, 'utf8', (err, data) => {
+        if (err || !data) return;
+        const match = data.match(/^VmRSS:\s+(\d+)\s+kB/m);
+        if (match) {
+          const memKb = parseInt(match[1], 10);
+          if (!isNaN(memKb)) {
+            const ramMb = (memKb / 1024).toFixed(1);
+            updateState(serviceId, { ramMb: `${ramMb} MB` });
+          }
+        }
+      });
+    }
   });
 }
 
-// Scheduler timer checking every 60 seconds
+// Scheduler timer checking every 30 seconds (deduplicated per minute)
+const lastScheduledRun = new Map(); // serviceId -> 'YYYY-MM-DD HH:MM'
+
 function checkScheduledTasks() {
   const now = new Date();
   const currentHour = now.getHours();
   const currentMinute = now.getMinutes();
+  const minuteKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()} ${currentHour}:${currentMinute}`;
 
   servicesConfig.forEach(s => {
     if (!s.enabled || !s.scheduleTime) return;
@@ -174,6 +225,8 @@ function checkScheduledTasks() {
       const targetHour = parseInt(parts[0], 10);
       const targetMin = parseInt(parts[1], 10);
       if (currentHour === targetHour && currentMinute === targetMin) {
+        if (lastScheduledRun.get(s.id) === minuteKey) return;
+        lastScheduledRun.set(s.id, minuteKey);
         if (!activeProcesses.has(s.id)) {
           appendLog(s.id, `⏰ Scheduled auto-start triggered (${s.scheduleTime})`, 'system');
           try { startService(s.id); } catch (e) {}
@@ -183,9 +236,9 @@ function checkScheduledTasks() {
   });
 }
 
-setInterval(checkScheduledTasks, 60000);
+setInterval(checkScheduledTasks, 30000);
 
-setInterval(pollResourceMetrics, 3000);
+setInterval(pollResourceMetrics, 5000);
 
 // Process Management
 function startService(serviceId) {
@@ -203,10 +256,12 @@ function startService(serviceId) {
 
   try {
     const cwd = config.cwd || process.cwd();
-    // Spawn shell command in Windows
+    const isWin = process.platform === 'win32';
+    // Spawn shell command (detached process group on Unix so stopService kills entire tree)
     const child = spawn(config.command, [], {
       cwd,
       shell: true,
+      detached: !isWin,
       windowsHide: false,
       env: { ...process.env, ...(config.env || {}) }
     });
@@ -305,8 +360,14 @@ function stopService(serviceId) {
     } catch (err) {
       try { child.kill('SIGKILL'); } catch (e) {}
     }
+  } else if (child.pid) {
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+    } catch (err) {
+      try { child.kill('SIGTERM'); } catch (e) {}
+    }
   } else {
-    child.kill('SIGTERM');
+    try { child.kill('SIGTERM'); } catch (e) {}
   }
 
   activeProcesses.delete(serviceId);
@@ -337,7 +398,12 @@ app.post('/api/services', (req, res) => {
     return res.status(400).json({ error: 'Name and Command are required' });
   }
 
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `service-${Date.now()}`;
+  const baseId = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `service-${Date.now()}`;
+  let id = baseId;
+  let suffix = 2;
+  while (servicesConfig.some(s => s.id === id)) {
+    id = `${baseId}-${suffix++}`;
+  }
   const newService = {
     id,
     name,
@@ -554,6 +620,12 @@ function cleanupAllProcesses() {
     try {
       if (process.platform === 'win32' && child.pid) {
         execSync(`taskkill /pid ${child.pid} /T /F`, { stdio: 'ignore' });
+      } else if (child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
       } else {
         child.kill('SIGKILL');
       }

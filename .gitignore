@@ -20,6 +20,7 @@ config/services.json
 
 # Windows Shortcuts & OS files
 *.lnk
+.kilo/
 .qodo/
 .DS_Store
 Thumbs.db

@@ -145,6 +145,14 @@ async function syncCodeToBox() {
         error: stderr
       });
     });
+
+    child.on('error', (err) => {
+      resolve({
+        success: false,
+        output: stdout,
+        error: err.message
+      });
+    });
   });
 }
 
