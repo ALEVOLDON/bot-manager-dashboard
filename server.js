@@ -3,12 +3,23 @@ const http = require('http');
 const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn, exec, execSync } = require('child_process');
 const cors = require('cors');
 
 const PORT = process.env.PORT || 4000;
+const HOST = process.env.HOST || (process.platform === 'win32' ? '127.0.0.1' : '0.0.0.0');
 const DASHBOARD_TOKEN = process.env.DASHBOARD_TOKEN || '';
 const CONFIG_PATH = path.join(__dirname, 'config', 'services.json');
+
+function isValidToken(candidate) {
+  if (!DASHBOARD_TOKEN) return true;
+  if (typeof candidate !== 'string' || !candidate) return false;
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(DASHBOARD_TOKEN);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i;
 
@@ -28,7 +39,7 @@ app.use('/api', (req, res, next) => {
   const auth = req.headers.authorization || '';
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   const headerToken = req.headers['x-api-token'] || '';
-  if (bearer === DASHBOARD_TOKEN || headerToken === DASHBOARD_TOKEN) {
+  if (isValidToken(bearer) || isValidToken(headerToken)) {
     return next();
   }
   return res.status(401).json({ error: 'Unauthorized' });
@@ -42,7 +53,7 @@ const wss = new WebSocket.Server({
     try {
       const url = new URL(info.req.url, 'http://localhost');
       const token = url.searchParams.get('token') || info.req.headers['x-api-token'] || '';
-      return done(token === DASHBOARD_TOKEN, 401, 'Unauthorized');
+      return done(isValidToken(token), 401, 'Unauthorized');
     } catch {
       return done(false, 401, 'Unauthorized');
     }
@@ -70,6 +81,7 @@ function sendCrashNotification(serviceName, exitCode, webhookUrl) {
   if (!webhookUrl) return;
   try {
     const url = new URL(webhookUrl);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
     const postData = JSON.stringify({
       content: `⚠️ **Bot Launchpad Alert**: Service **${serviceName}** crashed with exit code \`${exitCode}\`.`,
       text: `⚠️ Bot Launchpad Alert: Service ${serviceName} crashed with exit code ${exitCode}.`
@@ -710,10 +722,10 @@ process.on('exit', () => {
 // Initialize and start server
 loadServices();
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   console.log(`===================================================`);
   console.log(`  Bot & Script Manager Dashboard running on:`);
-  console.log(`  http://localhost:${PORT}`);
+  console.log(`  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} (bound to ${HOST})`);
   console.log(`===================================================`);
 
   // Auto-start marked services
