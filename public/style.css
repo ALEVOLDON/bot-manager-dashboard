@@ -67,6 +67,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   padding: 1.5rem;
   gap: 1.5rem;
 }
@@ -74,10 +75,12 @@ body {
 /* Header */
 .app-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-shrink: 0;
   background: var(--bg-card);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--border-color);
   border-radius: 16px;
   padding: 1rem 1.5rem;
@@ -137,7 +140,18 @@ svg[data-lucide],
 
 .header-stats {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .stat-badge {
@@ -150,6 +164,8 @@ svg[data-lucide],
   border-radius: 20px;
   font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .stat-dot {
@@ -173,6 +189,7 @@ svg[data-lucide],
   border-radius: 10px;
   border: none;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.2s ease;
 }
 
@@ -280,15 +297,20 @@ svg[data-lucide],
 
 .section-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 0.75rem;
+  flex-shrink: 0;
 }
 
 .section-title-right {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .search-input {
@@ -298,7 +320,9 @@ svg[data-lucide],
   padding: 0.4rem 0.8rem;
   color: var(--text-main);
   font-size: 0.85rem;
-  width: 200px;
+  flex: 1 1 140px;
+  min-width: 110px;
+  max-width: 220px;
   transition: all 0.2s ease;
 }
 
@@ -306,7 +330,6 @@ svg[data-lucide],
   outline: none;
   border-color: var(--accent-primary);
   box-shadow: 0 0 10px rgba(99, 102, 241, 0.3);
-  width: 240px;
 }
 
 .empty-state {
@@ -331,12 +354,16 @@ svg[data-lucide],
 .section-badge {
   font-size: 0.8rem;
   color: var(--accent-cyan);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .services-grid {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 0.25rem;
 }
@@ -921,10 +948,11 @@ svg[data-lucide],
 
   .section-title-right {
     width: 100%;
+  }
 
-    input {
-      width: 100%;
-    }
+  .section-title-right input {
+    width: 100%;
+    max-width: none;
   }
 
   .services-grid {
@@ -940,11 +968,11 @@ svg[data-lucide],
   .card-actions {
     flex-wrap: wrap;
     width: 100%;
+  }
 
-    .btn {
-      flex: 1;
-      justify-content: center;
-    }
+  .card-actions .btn {
+    flex: 1;
+    justify-content: center;
   }
 
   .modal-box {
@@ -1067,16 +1095,18 @@ svg[data-lucide],
    TV Box & Compact Landscape Screen Optimization
    (Optimized for 1080p @ 240 DPI / ~1280x640px viewport)
    ======================================================== */
-@media (max-height: 820px), (max-width: 1280px) and (orientation: landscape) {
+@media (min-width: 901px) and (max-height: 820px), (min-width: 901px) and (max-width: 1280px) and (orientation: landscape) {
   .app-container {
     padding: 0.5rem 0.75rem !important;
     gap: 0.5rem !important;
     height: 100vh !important;
+    height: 100dvh !important;
   }
 
   .app-header {
     padding: 0.4rem 0.8rem !important;
     border-radius: 12px !important;
+    gap: 0.4rem 0.6rem !important;
   }
 
   .logo-group {
@@ -1125,11 +1155,29 @@ svg[data-lucide],
 
   .main-layout {
     grid-template-columns: var(--left-panel-width, 40%) 8px 1fr !important;
+    grid-template-rows: 1fr !important;
+    overflow: visible !important;
     gap: 0.4rem !important;
   }
 
+  .resizer-bar {
+    cursor: col-resize !important;
+    height: auto !important;
+    width: auto !important;
+    margin: 0 !important;
+  }
+
+  .resizer-handle {
+    width: 4px !important;
+    height: 48px !important;
+  }
+
+  .services-section {
+    gap: 0.5rem !important;
+  }
+
   .section-title {
-    margin-bottom: -0.2rem !important;
+    gap: 0.35rem 0.5rem !important;
   }
 
   .section-title h2 {
@@ -1139,7 +1187,9 @@ svg[data-lucide],
   .search-input {
     padding: 0.25rem 0.5rem !important;
     font-size: 0.78rem !important;
-    width: 140px !important;
+    flex: 1 1 110px !important;
+    min-width: 95px !important;
+    max-width: 180px !important;
   }
 
   .services-grid {
@@ -1152,6 +1202,7 @@ svg[data-lucide],
     padding: 0.5rem 0.7rem !important;
     border-radius: 10px !important;
     gap: 0.3rem !important;
+    backdrop-filter: none !important;
   }
 
   .card-top {
