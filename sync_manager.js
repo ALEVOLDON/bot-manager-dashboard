@@ -26,10 +26,13 @@ const LOCAL_POSTS_DIR = resolveExistingPath([
   path.join('C:', 'Users', 'alevo', 'Desktop', 'obsidian_posts_smart_tags', 'posts')
 ]);
 
+const TVBOX_IP = process.env.TVBOX_IP || '192.168.0.103';
 let isSyncing = false;
 let lastSyncResult = { time: null, newPosts: 0, updatedPosts: 0, totalPosts: 0, status: 'idle' };
 let cachedPostsCount = { value: 0, updatedAt: 0 };
 const POSTS_CACHE_TTL_MS = 15000;
+let cachedTvBoxStatus = { online: false, updatedAt: 0 };
+const TVBOX_CACHE_TTL_MS = 15000;
 
 async function walkCountMd(dir) {
   let count = 0;
@@ -63,9 +66,13 @@ function countLocalPosts() {
   return cachedPostsCount.value;
 }
 
-async function checkTvBoxOnline(boxIp = '192.168.0.103') {
+async function checkTvBoxOnline(boxIp = TVBOX_IP, force = false) {
   if (process.platform !== 'win32') return false;
-  return new Promise((resolve) => {
+  const now = Date.now();
+  if (!force && cachedTvBoxStatus.updatedAt > 0 && now - cachedTvBoxStatus.updatedAt < TVBOX_CACHE_TTL_MS) {
+    return cachedTvBoxStatus.online;
+  }
+  const online = await new Promise((resolve) => {
     const child = spawn(ADB_PATH, ['connect', `${boxIp}:5555`], { timeout: 3000 });
     let out = '';
     child.stdout.on('data', d => out += d);
@@ -74,6 +81,8 @@ async function checkTvBoxOnline(boxIp = '192.168.0.103') {
     });
     child.on('error', () => resolve(false));
   });
+  cachedTvBoxStatus = { online, updatedAt: Date.now() };
+  return online;
 }
 
 async function syncVaultFromBox() {

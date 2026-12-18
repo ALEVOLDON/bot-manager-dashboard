@@ -10,6 +10,7 @@ const cors = require('cors');
 const PORT = process.env.PORT || 4000;
 const HOST = process.env.HOST || (process.platform === 'win32' ? '127.0.0.1' : '0.0.0.0');
 const DASHBOARD_TOKEN = process.env.DASHBOARD_TOKEN || '';
+const TVBOX_IP = process.env.TVBOX_IP || '192.168.0.103';
 const CONFIG_PATH = path.join(__dirname, 'config', 'services.json');
 
 function isValidToken(candidate) {
@@ -77,14 +78,22 @@ function clearRestartTimer(serviceId) {
   }
 }
 
+function isBlockedWebhookHost(hostname) {
+  const h = (hostname || '').toLowerCase();
+  if (!h || h === 'localhost' || h === '::1' || h === '0.0.0.0') return true;
+  if (h.startsWith('127.') || h.startsWith('169.254.')) return true;
+  return false;
+}
+
 function sendCrashNotification(serviceName, exitCode, webhookUrl) {
   if (!webhookUrl) return;
   try {
     const url = new URL(webhookUrl);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+    if (isBlockedWebhookHost(url.hostname)) return;
     const postData = JSON.stringify({
-      content: `⚠️ **Bot Launchpad Alert**: Service **${serviceName}** crashed with exit code \`${exitCode}\`.`,
-      text: `⚠️ Bot Launchpad Alert: Service ${serviceName} crashed with exit code ${exitCode}.`
+      content: `**Bot Launchpad Alert**: Service **${serviceName}** crashed with exit code \`${exitCode}\`.`,
+      text: `Bot Launchpad Alert: Service ${serviceName} crashed with exit code ${exitCode}.`
     });
 
     const options = {
@@ -100,6 +109,7 @@ function sendCrashNotification(serviceName, exitCode, webhookUrl) {
 
     const httpModule = url.protocol === 'https:' ? require('https') : require('http');
     const req = httpModule.request(options);
+    req.setTimeout(5000, () => req.destroy());
     req.on('error', () => {});
     req.write(postData);
     req.end();
@@ -197,37 +207,49 @@ function updateState(serviceId, updates) {
 // Live RAM Resource Monitor for Active Bot Processes
 function pollResourceMetrics() {
   if (activeProcesses.size === 0) return;
-  activeProcesses.forEach((child, serviceId) => {
-    if (!child || !child.pid) return;
 
-    if (process.platform === 'win32') {
-      exec(`tasklist /FI "PID eq ${child.pid}" /FO CSV /NH`, (err, stdout) => {
-        if (err || !stdout || stdout.includes('No tasks')) return;
-        const match = stdout.match(/"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"/);
-        if (match && match[5]) {
-          const memKbStr = match[5].replace(/[^\d]/g, '');
-          const memKb = parseInt(memKbStr, 10);
-          if (!isNaN(memKb)) {
-            const ramMb = (memKb / 1024).toFixed(1);
-            updateState(serviceId, { ramMb: `${ramMb} MB` });
-          }
+  if (process.platform === 'win32') {
+    exec('tasklist /FO CSV /NH', { timeout: 4000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+      if (err || !stdout) return;
+      const memByPid = new Map();
+      for (const line of stdout.split(/\r?\n/)) {
+        const match = line.match(/"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"\s*,\s*"(\d+)"\s*,\s*"([^"]+)"/);
+        if (match && match[2] && match[5]) {
+          const memKb = parseInt(match[5].replace(/[^\d]/g, ''), 10);
+          if (!isNaN(memKb)) memByPid.set(parseInt(match[2], 10), memKb);
+        }
+      }
+      activeProcesses.forEach((child, serviceId) => {
+        if (!child || !child.pid) return;
+        const memKb = memByPid.get(child.pid);
+        if (memKb === undefined) return;
+        const ramMb = `${(memKb / 1024).toFixed(1)} MB`;
+        const cur = serviceState.get(serviceId);
+        if (!cur || cur.ramMb !== ramMb) {
+          updateState(serviceId, { ramMb });
         }
       });
-    } else {
-      // Zero-subprocess RSS read on Linux / Termux
+    });
+  } else {
+    // Zero-subprocess RSS read on Linux / Termux
+    activeProcesses.forEach((child, serviceId) => {
+      if (!child || !child.pid) return;
       fs.readFile(`/proc/${child.pid}/status`, 'utf8', (err, data) => {
         if (err || !data) return;
         const match = data.match(/^VmRSS:\s+(\d+)\s+kB/m);
         if (match) {
           const memKb = parseInt(match[1], 10);
           if (!isNaN(memKb)) {
-            const ramMb = (memKb / 1024).toFixed(1);
-            updateState(serviceId, { ramMb: `${ramMb} MB` });
+            const ramMb = `${(memKb / 1024).toFixed(1)} MB`;
+            const cur = serviceState.get(serviceId);
+            if (!cur || cur.ramMb !== ramMb) {
+              updateState(serviceId, { ramMb });
+            }
           }
         }
       });
-    }
-  });
+    });
+  }
 }
 
 // Scheduler timer checking every 30 seconds (deduplicated per minute)
@@ -249,7 +271,7 @@ function checkScheduledTasks() {
         if (lastScheduledRun.get(s.id) === minuteKey) return;
         lastScheduledRun.set(s.id, minuteKey);
         if (!activeProcesses.has(s.id)) {
-          appendLog(s.id, `⏰ Scheduled auto-start triggered (${s.scheduleTime})`, 'system');
+          appendLog(s.id, `Scheduled auto-start triggered (${s.scheduleTime})`, 'system');
           try { startService(s.id); } catch (e) {}
         }
       }
@@ -273,7 +295,7 @@ function startService(serviceId) {
 
   manualStops.delete(serviceId);
   clearRestartTimer(serviceId);
-  appendLog(serviceId, `=== Starting ${config.name}... ===`, 'system');
+  appendLog(serviceId, `Starting ${config.name}...`, 'system');
   updateState(serviceId, { status: 'starting', pid: null, startTime: Date.now() });
 
   try {
@@ -306,7 +328,7 @@ function startService(serviceId) {
     });
 
     child.on('exit', (code, signal) => {
-      appendLog(serviceId, `=== Process exited with code ${code} (signal: ${signal}) ===`, 'system');
+      appendLog(serviceId, `Process exited with code ${code} (signal: ${signal})`, 'system');
       activeProcesses.delete(serviceId);
 
       const isManual = manualStops.has(serviceId);
@@ -333,7 +355,7 @@ function startService(serviceId) {
         crashCounts.set(serviceId, crashInfo);
 
         if (crashInfo.count >= 5) {
-          appendLog(serviceId, `⚠️ Process crashed ${crashInfo.count} times in a row. Network or service temporarily unavailable. Backing off for 60 seconds before retrying...`, 'warning');
+          appendLog(serviceId, `Process crashed ${crashInfo.count} times in a row. Network or service temporarily unavailable. Backing off for 60 seconds before retrying...`, 'system');
           clearRestartTimer(serviceId);
           const backoffTimer = setTimeout(() => {
             restartTimers.delete(serviceId);
@@ -384,7 +406,7 @@ function stopService(serviceId) {
     return { message: 'Not running' };
   }
 
-  appendLog(serviceId, `=== Stopping ${config ? config.name : serviceId}... ===`, 'system');
+  appendLog(serviceId, `Stopping ${config ? config.name : serviceId}...`, 'system');
 
   if (process.platform === 'win32' && child.pid) {
     try {
@@ -392,18 +414,34 @@ function stopService(serviceId) {
     } catch (err) {
       try { child.kill('SIGKILL'); } catch (e) {}
     }
+    activeProcesses.delete(serviceId);
+    updateState(serviceId, { status: 'stopped', pid: null });
   } else if (child.pid) {
+    const pid = child.pid;
     try {
-      process.kill(-child.pid, 'SIGTERM');
+      process.kill(-pid, 'SIGTERM');
     } catch (err) {
       try { child.kill('SIGTERM'); } catch (e) {}
     }
+    const forceKillTimer = setTimeout(() => {
+      if (activeProcesses.get(serviceId) === child) {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          try { child.kill('SIGKILL'); } catch (e) {}
+        }
+        activeProcesses.delete(serviceId);
+        updateState(serviceId, { status: 'stopped', pid: null });
+      }
+    }, 3000);
+    if (typeof forceKillTimer.unref === 'function') forceKillTimer.unref();
+    child.once('exit', () => clearTimeout(forceKillTimer));
   } else {
     try { child.kill('SIGTERM'); } catch (e) {}
+    activeProcesses.delete(serviceId);
+    updateState(serviceId, { status: 'stopped', pid: null });
   }
 
-  activeProcesses.delete(serviceId);
-  updateState(serviceId, { status: 'stopped', pid: null });
   return { status: 'stopped' };
 }
 
@@ -443,7 +481,7 @@ app.post('/api/services', (req, res) => {
     category: category || 'Custom Task',
     cwd: cwd || process.cwd(),
     command: String(command).trim(),
-    icon: icon || '⚡',
+    icon: icon || '',
     webhookUrl: webhookUrl || '',
     scheduleTime: scheduleTime || '',
     autoStart: !!autoStart,
@@ -521,14 +559,23 @@ app.delete('/api/services/:id', (req, res) => {
   res.json({ success: true });
 });
 
+function resolveEnvPathForService(config) {
+  const cwd = path.resolve(config.cwd || process.cwd());
+  const stat = fs.statSync(cwd);
+  if (!stat.isDirectory()) {
+    throw new Error('Configured working directory is not a directory');
+  }
+  return path.join(cwd, '.env');
+}
+
 // Get .env file content for service
 app.get('/api/services/:id/env', (req, res) => {
   const { id } = req.params;
   const config = servicesConfig.find(s => s.id === id);
   if (!config) return res.status(404).json({ error: 'Service not found' });
 
-  const envPath = path.join(config.cwd || process.cwd(), '.env');
   try {
+    const envPath = resolveEnvPathForService(config);
     if (fs.existsSync(envPath)) {
       const content = fs.readFileSync(envPath, 'utf-8');
       res.json({ exists: true, content, envPath });
@@ -536,7 +583,7 @@ app.get('/api/services/:id/env', (req, res) => {
       res.json({ exists: false, content: '', envPath });
     }
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -547,13 +594,13 @@ app.post('/api/services/:id/env', (req, res) => {
   const config = servicesConfig.find(s => s.id === id);
   if (!config) return res.status(404).json({ error: 'Service not found' });
 
-  const envPath = path.join(config.cwd || process.cwd(), '.env');
   try {
+    const envPath = resolveEnvPathForService(config);
     fs.writeFileSync(envPath, content || '', 'utf-8');
-    appendLog(id, `🔑 .env file updated via dashboard`, 'system');
+    appendLog(id, '.env file updated via dashboard', 'system');
     res.json({ success: true, envPath });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -577,11 +624,28 @@ app.post('/api/services/:id/stop', (req, res) => {
   }
 });
 
+const pendingRestartResponses = new Map(); // serviceId -> res
+
 // Restart service
 app.post('/api/services/:id/restart', (req, res) => {
   const id = req.params.id;
+  const config = servicesConfig.find(s => s.id === id);
+  if (!config) return res.status(404).json({ error: 'Service not found' });
+
+  const prevRes = pendingRestartResponses.get(id);
+  if (prevRes && !prevRes.headersSent) {
+    prevRes.json({ status: 'superseded' });
+  }
+  pendingRestartResponses.set(id, res);
+
+  clearRestartTimer(id);
   stopService(id);
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    restartTimers.delete(id);
+    if (pendingRestartResponses.get(id) === res) {
+      pendingRestartResponses.delete(id);
+    }
+    if (res.headersSent) return;
     try {
       const result = startService(id);
       res.json(result);
@@ -589,16 +653,23 @@ app.post('/api/services/:id/restart', (req, res) => {
       res.status(500).json({ error: err.message });
     }
   }, 1000);
+  restartTimers.set(id, timer);
 });
 
 // Get logs for service
 app.get('/api/services/:id/logs', (req, res) => {
+  if (!servicesConfig.some(s => s.id === req.params.id)) {
+    return res.status(404).json({ error: 'Service not found' });
+  }
   const logs = serviceLogs.get(req.params.id) || [];
   res.json(logs);
 });
 
 // Clear logs for service
 app.post('/api/services/:id/clear-logs', (req, res) => {
+  if (!servicesConfig.some(s => s.id === req.params.id)) {
+    return res.status(404).json({ error: 'Service not found' });
+  }
   serviceLogs.set(req.params.id, []);
   broadcast({ event: 'logs_cleared', serviceId: req.params.id });
   res.json({ success: true });
@@ -624,7 +695,7 @@ app.get('/api/system/status', async (req, res) => {
     host: isWin ? 'pc' : 'tvbox',
     isWindows: isWin,
     tvbox: {
-      ip: '192.168.0.103',
+      ip: TVBOX_IP,
       online: tvboxOnline,
       ...syncManager.getLastSyncResult(),
       totalPosts: localPosts
@@ -658,7 +729,7 @@ if (process.platform === 'win32') {
     try {
       const online = await syncManager.checkTvBoxOnline();
       if (online) {
-        console.log('🔄 Initial background vault sync with TV Box...');
+        console.log('Initial background vault sync with TV Box...');
         const r = await syncManager.syncVaultFromBox();
         broadcast({ event: 'vault_sync', ...r });
       }
@@ -671,7 +742,7 @@ if (process.platform === 'win32') {
       if (online) {
         const r = await syncManager.syncVaultFromBox();
         if (r && (r.newPosts > 0 || r.updatedPosts > 0)) {
-          console.log(`📥 Auto-synced vault: ${r.newPosts} new, ${r.updatedPosts} updated`);
+          console.log(`Auto-synced vault: ${r.newPosts} new, ${r.updatedPosts} updated`);
           broadcast({ event: 'vault_sync', ...r });
         }
       }
@@ -723,10 +794,10 @@ process.on('exit', () => {
 loadServices();
 
 server.listen(PORT, HOST, () => {
-  console.log(`===================================================`);
-  console.log(`  Bot & Script Manager Dashboard running on:`);
-  console.log(`  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} (bound to ${HOST})`);
-  console.log(`===================================================`);
+  console.log(`Bot Launchpad listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} (bound to ${HOST})`);
+  if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !DASHBOARD_TOKEN) {
+    console.warn('[SECURITY WARNING] Bound to non-loopback address without DASHBOARD_TOKEN set. Anyone on your network can control processes and read/write .env files.');
+  }
 
   // Auto-start marked services
   servicesConfig.forEach(s => {

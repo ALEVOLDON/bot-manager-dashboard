@@ -306,8 +306,15 @@ if (btnLangToggle) {
   btnLangToggle.addEventListener('click', toggleLanguage);
 }
 
-// Initialize WebSocket connection
+// Initialize WebSocket connection with exponential backoff
+let wsReconnectDelay = 2000;
+let wsReconnectTimer = null;
+
 function initWebSocket() {
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const token = getDashboardToken();
   const wsUrl = token
@@ -316,6 +323,7 @@ function initWebSocket() {
   ws = new WebSocket(wsUrl);
 
   ws.onopen = () => {
+    wsReconnectDelay = 2000;
     console.log('WebSocket connected');
   };
 
@@ -329,8 +337,10 @@ function initWebSocket() {
   };
 
   ws.onclose = () => {
-    console.warn('WS closed, reconnecting in 2s...');
-    setTimeout(initWebSocket, 2000);
+    const delay = wsReconnectDelay;
+    wsReconnectDelay = Math.min(wsReconnectDelay * 2, 15000);
+    console.warn(`WS closed, reconnecting in ${delay / 1000}s...`);
+    wsReconnectTimer = setTimeout(initWebSocket, delay);
   };
 }
 
