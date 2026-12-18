@@ -9,8 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0d1117">
-  <link rel="stylesheet" href="style.css?v=4">
+  <meta name="theme-color" content="#0c0d0e">
+  <link rel="stylesheet" href="style.css?v=6">
   <script src="lucide.min.js"></script>
 </head>
 <body>
@@ -28,14 +28,14 @@
       <div class="header-stats">
         <div class="stat-badge stat-host" id="host-badge" title="Host Environment">
           <span class="stat-dot blue"></span>
-          <span id="host-label">🖥️ PC Mode</span>
+          <span id="host-label">PC Mode</span>
         </div>
         <div class="stat-badge stat-tvbox" id="tvbox-badge" title="TV Box Status">
           <span class="stat-dot green" id="tvbox-dot"></span>
           <span id="tvbox-label">H96 Max</span>
         </div>
         <div class="stat-badge stat-vault" id="vault-badge" title="Click to sync Obsidian Vault from TV Box" style="cursor: pointer;">
-          <i data-lucide="folder-sync" style="width: 14px; height: 14px;"></i>
+          <i data-lucide="folder-sync" class="icon-sm"></i>
           <span id="vault-label">Obsidian (Syncing...)</span>
         </div>
         <div class="stat-badge stat-running">
@@ -74,7 +74,7 @@
         <div class="section-title">
           <h2 data-i18n="connectedProcesses">Connected Processes & Services</h2>
           <div class="section-title-right">
-            <input type="text" id="search-services" class="search-input" placeholder="🔍 Search process..." data-i18n-placeholder="searchPlaceholder">
+            <input type="text" id="search-services" class="search-input" placeholder="Search process..." data-i18n-placeholder="searchPlaceholder">
             <span class="section-badge" id="services-summary">Loading...</span>
           </div>
         </div>
@@ -97,9 +97,7 @@
 
         <div class="terminal-header">
           <div class="terminal-title">
-            <span class="terminal-dot red"></span>
-            <span class="terminal-dot yellow"></span>
-            <span class="terminal-dot green"></span>
+            <i data-lucide="terminal" class="icon-sm"></i>
             <span class="terminal-name" id="current-terminal-title" data-i18n="terminalTitleDefault">Log Console (Select a process)</span>
           </div>
 
@@ -116,7 +114,7 @@
         </div>
 
         <div class="terminal-body" id="terminal-output">
-          <div class="log-line log-system" data-i18n="terminalBannerDefault">=== Click "Logs" on any process card for live streaming ===</div>
+          <div class="log-line log-system" data-i18n="terminalBannerDefault">Click "Logs" on any process card to view live output.</div>
         </div>
       </section>
     </main>
@@ -150,8 +148,8 @@
               <input type="text" id="form-name" placeholder="E.g., Telegram Bot / Deploy Script" data-i18n-placeholder="namePlaceholder" required>
             </div>
             <div class="form-group flex-1">
-              <label for="form-icon" data-i18n="iconLabel">Icon (Emoji)</label>
-              <input type="text" id="form-icon" placeholder="🤖" value="⚡">
+              <label for="form-icon" data-i18n="iconLabel">Icon (optional)</label>
+              <input type="text" id="form-icon" placeholder="bot" value="">
             </div>
           </div>
 
@@ -213,7 +211,7 @@
 
         <div class="modal-form">
           <input type="hidden" id="env-service-id">
-          <p class="env-path-hint" id="env-path-hint" style="font-size: 0.8rem; color: var(--accent-cyan); margin-bottom: 0.5rem;"></p>
+          <p class="env-path-hint" id="env-path-hint"></p>
           <div class="form-group">
             <textarea id="env-content-editor" class="env-editor-textarea" rows="12" placeholder="KEY=VALUE..."></textarea>
           </div>

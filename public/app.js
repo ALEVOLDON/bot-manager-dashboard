@@ -63,24 +63,24 @@ const translations = {
     addService: "Добавить новый бот / батник",
     shutdownAll: "Выключить всё",
     connectedProcesses: "Подключённые процессы и службы",
-    searchPlaceholder: "🔍 Поиск бота...",
+    searchPlaceholder: "Поиск бота...",
     loading: "Загрузка...",
     activeSummary: "{running} активных / {total} всего",
     terminalTitleDefault: "Консоль логов (Выберите процесс)",
-    terminalBannerDefault: "=== Нажмите \"Логи\" на карточке любого бота для трансляции в реальном времени ===",
+    terminalBannerDefault: "Нажмите «Логи» на карточке процесса для просмотра вывода.",
     autoscroll: "Автопрокрутка",
     exportLogs: "Скачать (.log)",
     copyLogs: "Копировать",
     clearLogs: "Очистить",
-    logsCleared: "=== Логи очищены ===",
-    logsCopied: "✅ Скопировано!",
+    logsCleared: "Логи очищены.",
+    logsCopied: "Скопировано",
     emptySearch: "Ничего не найдено по запросу",
     // Statuses
     statusRunning: "Работает",
-    statusCrashed: "⚠️ Краш",
-    statusStarting: "⏳ Запуск...",
-    statusDisabled: "🚫 Отключен",
-    statusStopped: "⏹️ Остановлен",
+    statusCrashed: "Краш",
+    statusStarting: "Запуск...",
+    statusDisabled: "Отключен",
+    statusStopped: "Остановлен",
     code: "Код:",
     pid: "PID:",
     // Card buttons
@@ -95,7 +95,7 @@ const translations = {
     editTitle: "Редактировать задачу",
     nameLabel: "Название задачи / бота *",
     namePlaceholder: "Например: Telegram Bot / Deploy Script",
-    iconLabel: "Иконка (Emoji)",
+    iconLabel: "Иконка (опционально)",
     categoryLabel: "Категория",
     categoryPlaceholder: "Telegram Bot, Batch Script, Python Service...",
     commandLabel: "Команда запуска (Command) *",
@@ -123,8 +123,8 @@ const translations = {
     envSaveError: "Ошибка сохранения .env: ",
     confirmDelete: "Вы уверены, что хотите удалить \"{name}\" из списка?",
     confirmShutdown: "Вы действительно хотите остановить всех запущенных ботов и полностью закрыть программу?",
-    logsNone: "=== Логи [{name}] пока отсутствуют ===",
-    logsError: "❌ Ошибка загрузки логов: ",
+    logsNone: "Логи [{name}] пока отсутствуют.",
+    logsError: "Ошибка загрузки логов: ",
     exportError: "Ошибка экспорта логов: ",
     startError: "Ошибка запуска: ",
     stopError: "Ошибка остановки: ",
@@ -132,16 +132,16 @@ const translations = {
     deleteError: "Ошибка удаления: ",
     saveError: "Ошибка сохранения: ",
     resizerTitle: "Зажмите и перетащите мышью для изменения ширины панелей",
-    pcMode: "🖥️ ПК (Windows)",
-    tvboxMode: "📺 H96 Max 24/7",
+    pcMode: "ПК (Windows)",
+    tvboxMode: "H96 Max 24/7",
     tvboxOnline: "H96 Max в сети",
     tvboxOffline: "H96 Max оффлайн",
     vaultSynced: "Obsidian ({count})",
     vaultSyncing: "Обновление...",
     remoteScreen: "Экран приставки",
     pushCode: "Синхронизировать код",
-    syncSuccess: "✅ Obsidian синхронизирован! Новых заметок: {newPosts}",
-    codeSyncSuccess: "✅ Код успешно синхронизирован с ТВ-приставкой!"
+    syncSuccess: "Obsidian синхронизирован. Новых заметок: {newPosts}",
+    codeSyncSuccess: "Код синхронизирован с ТВ-приставкой."
   },
   en: {
     subtitle: "Unified Bot & Script Control Center",
@@ -150,35 +150,35 @@ const translations = {
     addService: "Add New Bot / Script",
     shutdownAll: "Shutdown All",
     connectedProcesses: "Connected Processes & Services",
-    searchPlaceholder: "🔍 Search process...",
+    searchPlaceholder: "Search process...",
     loading: "Loading...",
     activeSummary: "{running} active / {total} total",
     terminalTitleDefault: "Log Console (Select a process)",
-    terminalBannerDefault: "=== Click \"Logs\" on any process card for live streaming ===",
+    terminalBannerDefault: "Click \"Logs\" on any process card to view live output.",
     autoscroll: "Autoscroll",
     exportLogs: "Export (.log)",
     copyLogs: "Copy",
     clearLogs: "Clear",
-    logsCleared: "=== Logs cleared ===",
-    logsCopied: "✅ Copied!",
+    logsCleared: "Logs cleared.",
+    logsCopied: "Copied",
     emptySearch: "No processes found matching",
     // Unified Environment
-    pcMode: "🖥️ PC Host",
-    tvboxMode: "📺 H96 Max 24/7",
+    pcMode: "PC Host",
+    tvboxMode: "H96 Max 24/7",
     tvboxOnline: "H96 Max Online",
     tvboxOffline: "H96 Max Offline",
     vaultSynced: "Obsidian ({count})",
     vaultSyncing: "Syncing...",
     remoteScreen: "Remote Screen",
     pushCode: "Sync to Box",
-    syncSuccess: "✅ Obsidian Synced! New posts: {newPosts}",
-    codeSyncSuccess: "✅ Code synced to TV Box successfully!",
+    syncSuccess: "Obsidian synced. New posts: {newPosts}",
+    codeSyncSuccess: "Code synced to TV Box.",
     // Statuses
     statusRunning: "Running",
-    statusCrashed: "⚠️ Crashed",
-    statusStarting: "⏳ Starting...",
-    statusDisabled: "🚫 Disabled",
-    statusStopped: "⏹️ Stopped",
+    statusCrashed: "Crashed",
+    statusStarting: "Starting...",
+    statusDisabled: "Disabled",
+    statusStopped: "Stopped",
     code: "Code:",
     pid: "PID:",
     // Card buttons
@@ -193,7 +193,7 @@ const translations = {
     editTitle: "Edit Process",
     nameLabel: "Process / Bot Name *",
     namePlaceholder: "E.g., Telegram Bot / Deploy Script",
-    iconLabel: "Icon (Emoji)",
+    iconLabel: "Icon (optional)",
     categoryLabel: "Category",
     categoryPlaceholder: "Telegram Bot, Batch Script, Python Service...",
     commandLabel: "Launch Command *",
@@ -221,8 +221,8 @@ const translations = {
     envSaveError: "Error saving .env: ",
     confirmDelete: "Are you sure you want to delete \"{name}\"?",
     confirmShutdown: "Are you sure you want to stop all bots and shutdown the control panel?",
-    logsNone: "=== No logs available for [{name}] yet ===",
-    logsError: "❌ Error loading logs: ",
+    logsNone: "No logs available for [{name}] yet.",
+    logsError: "Error loading logs: ",
     exportError: "Error exporting logs: ",
     startError: "Error starting: ",
     stopError: "Error stopping: ",
@@ -269,7 +269,7 @@ function applyLanguage() {
   if (activeTerminalId) {
     const s = services.find(x => x.id === activeTerminalId);
     if (s && terminalTitle) {
-      terminalTitle.textContent = `${s.icon || '⚡'} ${t('logs')}: ${s.name}`;
+      terminalTitle.textContent = `${t('logs')}: ${s.name}`;
     }
   } else if (terminalTitle) {
     terminalTitle.textContent = t('terminalTitleDefault');
@@ -441,7 +441,7 @@ function getLucideIconHtml(iconStr, categoryStr = '') {
   if (icon === '🌐' || cat.includes('network') || cat.includes('tunnel') || cat.includes('webhook')) return '<i data-lucide="globe"></i>';
   if (icon === '📝' || cat.includes('sync')) return '<i data-lucide="file-text"></i>';
   if (icon === '🚀' || cat.includes('deploy')) return '<i data-lucide="rocket"></i>';
-  if (icon === '⚙️' || cat.includes('agent') || cat.includes('ai')) return '<i data-lucide="sparkles"></i>';
+  if (icon === '⚙️' || cat.includes('agent') || cat.includes('ai')) return '<i data-lucide="cpu"></i>';
   
   return '<i data-lucide="zap"></i>';
 }
@@ -470,9 +470,9 @@ function renderServices() {
     const status = s.state ? s.state.status : 'stopped';
     const isRunning = status === 'running';
     const uptimeStr = isRunning && s.state.startTime
-      ? ` <span class="uptime-value" data-uptime-id="${escapeHtml(s.id)}">⏱️ ${formatUptime(s.state.startTime)}</span>`
+      ? ` · <span class="uptime-value" data-uptime-id="${escapeHtml(s.id)}">${formatUptime(s.state.startTime)}</span>`
       : '';
-    const ramStr = isRunning && s.state.ramMb ? ` | 🧠 ${escapeHtml(s.state.ramMb)}` : '';
+    const ramStr = isRunning && s.state.ramMb ? ` · ${escapeHtml(s.state.ramMb)}` : '';
 
     let statusPillHtml = '';
     if (status === 'running') {
@@ -505,7 +505,7 @@ function renderServices() {
         <code>${escapeHtml(s.command)}</code>
       </div>
 
-      ${s.scheduleTime ? `<div class="card-schedule">⏰ ${t('schedule')} ${escapeHtml(s.scheduleTime)}</div>` : ''}
+      ${s.scheduleTime ? `<div class="card-schedule">${t('schedule')} ${escapeHtml(s.scheduleTime)}</div>` : ''}
 
       <div class="card-actions">
         <div class="action-btns">
@@ -517,12 +517,12 @@ function renderServices() {
         </div>
 
         <div class="action-btns">
-          <button class="btn btn-sm ${isSelected ? 'btn-primary' : 'btn-ghost'}" onclick="selectTerminal('${s.id}')">
+          <button class="btn btn-sm ${isSelected ? 'btn-active-tab' : 'btn-ghost'}" onclick="selectTerminal('${s.id}')">
             <i data-lucide="terminal"></i> ${t('logs')}
           </button>
           <button class="btn btn-sm btn-ghost" onclick="openEnvModal('${s.id}')"><i data-lucide="key"></i> ${t('env')}</button>
-          <button class="btn btn-sm btn-ghost" onclick="openEditModal('${s.id}')"><i data-lucide="settings"></i></button>
-          <button class="btn btn-sm btn-danger-ghost" onclick="deleteService('${s.id}')"><i data-lucide="trash-2"></i></button>
+          <button class="btn btn-sm btn-ghost" aria-label="Edit service" title="Edit" onclick="openEditModal('${s.id}')"><i data-lucide="settings"></i></button>
+          <button class="btn btn-sm btn-danger-ghost" aria-label="Delete service" title="Delete" onclick="deleteService('${s.id}')"><i data-lucide="trash-2"></i></button>
         </div>
       </div>
     `;
@@ -541,7 +541,7 @@ setInterval(() => {
     if (s.state && s.state.status === 'running' && s.state.startTime) {
       const el = servicesGrid.querySelector(`[data-uptime-id="${CSS.escape(s.id)}"]`);
       if (el) {
-        el.textContent = `⏱️ ${formatUptime(s.state.startTime)}`;
+        el.textContent = formatUptime(s.state.startTime);
       }
     }
   });
@@ -614,7 +614,7 @@ function renderTerminalTabs() {
     
     tab.onclick = () => selectTerminal(s.id);
     tab.innerHTML = `
-      <span class="tab-title">${escapeHtml(s.icon || '⚡')} ${escapeHtml(s.name)}</span>
+      <span class="tab-title">${escapeHtml(s.name)}</span>
       <span class="tab-close" onclick="closeTerminalTab(event, '${escapeHtml(s.id)}')">&times;</span>
     `;
 
@@ -647,7 +647,7 @@ async function selectTerminal(id, shouldSwitchPage = true) {
   const s = services.find(x => x.id === id);
 
   if (s) {
-    terminalTitle.textContent = `${s.icon || '⚡'} ${t('logs')}: ${s.name}`;
+    terminalTitle.textContent = `${t('logs')}: ${s.name}`;
   }
   renderTerminalTabs();
   renderServices();
